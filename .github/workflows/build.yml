@@ -1,4 +1,4 @@
-name: Build
+name: Build & Release
 
 on:
   push:
@@ -35,212 +35,77 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build_windows:
-    runs-on: ${{ matrix.platform.runner }}
-    strategy:
-      matrix:
-        platform:
-          - runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            label: windows-x86_64
-
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-
-      - name: Build target
-        run: |
-          rustup target add ${{ matrix.platform.target }}
-          cargo build --release --target ${{ matrix.platform.target }} --bin meme --features server
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: "meme-generator-cli-${{ matrix.platform.label }}"
-          path: |
-            target/${{ matrix.platform.target }}/release/meme*
-            !target/${{ matrix.platform.target }}/release/meme.pdb
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Build nodejs addon
-        run: pnpm install && pnpm build --release --target ${{ matrix.platform.target }}
-        working-directory: meme_generator_node
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: "meme-generator-node-${{ matrix.platform.label }}"
-          path: meme_generator_node/meme-generator*
-
-      - name: Build python wheels
-        uses: PyO3/maturin-action@v1
-        with:
-          target: ${{ matrix.platform.target }}
-          working-directory: meme_generator_py
-          args: --release --out dist
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: meme-generator-py-${{ matrix.platform.label }}
-          path: meme_generator_py/dist
-
-  build_macos:
-    runs-on: ${{ matrix.platform.runner }}
-    strategy:
-      matrix:
-        platform:
-          - runner: macos-latest
-            target: x86_64-apple-darwin
-            label: macos-x86_64
-          - runner: macos-latest
-            target: aarch64-apple-darwin
-            label: macos-aarch64
-
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-
-      - name: Build target
-        run: |
-          rustup target add ${{ matrix.platform.target }}
-          cargo build --release --target ${{ matrix.platform.target }} --bin meme --features server
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: "meme-generator-cli-${{ matrix.platform.label }}"
-          path: |
-            target/${{ matrix.platform.target }}/release/meme*
-            !target/${{ matrix.platform.target }}/release/meme.d
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Build nodejs addon
-        run: pnpm install && pnpm build --release --target ${{ matrix.platform.target }}
-        working-directory: meme_generator_node
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: "meme-generator-node-${{ matrix.platform.label }}"
-          path: meme_generator_node/meme-generator*
-
-      - name: Build python wheels
-        uses: PyO3/maturin-action@v1
-        with:
-          target: ${{ matrix.platform.target }}
-          working-directory: meme_generator_py
-          args: --release --out dist
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: meme-generator-py-${{ matrix.platform.label }}
-          path: meme_generator_py/dist
-
   build_linux:
-    runs-on: ${{ matrix.platform.runner }}
-    container: ${{ matrix.platform.container }}
-    strategy:
-      matrix:
-        platform:
-          - runner: ubuntu-latest
-            container: ghcr.io/memecrafters/meme-generator-build-container:latest
-            target: x86_64-unknown-linux-gnu
-            label: linux-x86_64
-          - runner: ubuntu-24.04-arm
-            container: ghcr.io/memecrafters/meme-generator-build-container:arm64
-            target: aarch64-unknown-linux-gnu
-            label: linux-aarch64
-
+    runs-on: ubuntu-latest
+    container: ghcr.io/memecrafters/meme-generator-build-container:latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-
-      - name: Build target
-        run: |
-          rustup target add ${{ matrix.platform.target }}
-          cargo build --release --target ${{ matrix.platform.target }} --bin meme --features server,vendored,embed-freetype
-
-      - uses: actions/upload-artifact@v6
         with:
-          name: "meme-generator-cli-${{ matrix.platform.label }}"
+          targets: x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2.9.3
+
+      - name: Build CLI
+        run: cargo build --release --target x86_64-unknown-linux-gnu --bin meme --features server,vendored,embed-freetype
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: "meme-generator-cli-linux-x86_64"
           path: |
-            target/${{ matrix.platform.target }}/release/meme*
-            !target/${{ matrix.platform.target }}/release/meme.d
+            target/x86_64-unknown-linux-gnu/release/meme*
+            !target/x86_64-unknown-linux-gnu/release/meme.d
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6.1.1
         with:
-          version: 10
+          version: 12.30.1
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24
+          node-version: 26
 
-      - name: Build nodejs addon
-        run: pnpm install && pnpm build --release --target ${{ matrix.platform.target }} --features vendored,embed-freetype
+      - name: Build Node.js addon
+        run: pnpm install && pnpm build --release --target x86_64-unknown-linux-gnu --features vendored,embed-freetype
         working-directory: meme_generator_node
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7.0.2
         with:
-          name: "meme-generator-node-${{ matrix.platform.label }}"
+          name: "meme-generator-node-linux-x86_64"
           path: meme_generator_node/meme-generator*
 
-      - name: Build python wheels
+      - name: Build Python wheels
         run: |
           pip3 install pipx
           export PATH=$PATH:/github/home/.local/bin
-          pipx install maturin
+          pipx install maturin==1.16.0
           pipx install patchelf
-          maturin build --release --out dist --target ${{ matrix.platform.target }} --features vendored,embed-freetype
+          maturin build --release --out dist --target x86_64-unknown-linux-gnu --features vendored,embed-freetype
         working-directory: meme_generator_py
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7.0.2
         with:
-          name: meme-generator-py-${{ matrix.platform.label }}
+          name: "meme-generator-py-linux-x86_64"
           path: meme_generator_py/dist
 
-  build_android:
-    runs-on: ${{ matrix.platform.runner }}
-    container: ${{ matrix.platform.container }}
-    strategy:
-      matrix:
-        platform:
-          - runner: ubuntu-latest
-            container: ghcr.io/memecrafters/meme-generator-build-container:android
-            target: aarch64-linux-android
-            label: android-aarch64
-
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-
-      - name: Rustup add target
-        run: rustup target add ${{ matrix.platform.target }}
-
-      - name: Build target
-        run: cargo build --release --target ${{ matrix.platform.target }} --bin meme --features server,vendored
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: "meme-generator-cli-${{ matrix.platform.label }}"
-          path: |
-            target/${{ matrix.platform.target }}/release/meme*
-            !target/${{ matrix.platform.target }}/release/meme.d
-
-  call_release:
-    needs: [build_windows, build_macos, build_linux, build_android]
+  release_draft:
+    needs: [build_linux]
     if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
-    uses: ./.github/workflows/release.yml
-    secrets: inherit
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: meme-generator-*
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          draft: true
+          files: |
+            dist/**
